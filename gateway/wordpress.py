@@ -18,21 +18,47 @@ def sites(value):
 
 
 def plugin_command(domain, path):
-    # All arguments come from validated site settings. Avoid project-level WP-CLI config.
+    # The configured root is validated by sites(). No shell input from MCP.
     root = path if path.startswith("/") else '"$HOME"/' + path
-    cli = ('WP_CLI_CONFIG_PATH=/dev/null wp --skip-plugins --skip-themes --skip-packages '
-           '--no-color --path="$root"')
-    return (f'root={root} && test -f "$root/wp-load.php" && cd / && '
-            f'home=$({cli} option get home) && '
-            f'printf "%s\\n" "$home" && {cli} plugin list --skip-update-check '
-            '--fields=name,status,version,update,update_version,auto_update --format=json')
+    return 'root=' + root + r"""
+test -f "$root/wp-load.php" && cd "$root" || exit 41
+for conf in wp-cli.yml wp-cli.local.yml ../wp-cli.yml ../wp-cli.local.yml; do
+    test ! -f "$conf" || exit 42
+done
+wp_bin=$(command -v wp) || exit 43
+export WP_CLI_CONFIG_PATH=/nonexistent-jff-wp-cli.yml
+cli() {
+    "$wp_bin" --skip-plugins --skip-themes --skip-packages --no-color --path="$root" "$@"
+}
+home=$(cli option get home 2>&1) || { printf '%s' "$home"; exit 44; }
+printf '%s\n' "$home"
+cli plugin list --skip-update-check --fields=name,status,version,update,update_version,auto_update --format=json 2>&1 || exit 45
+"""
+
+
+def failure(result):
+    stages = {41:"path",42:"project_config",43:"wp_not_found",44:"home",45:"plugin_list"}
+    data = result["stdout"].lower()
+    categories = ("memory size","syntax error","undefined function","undefined constant",
+                  "uncaught typeerror","uncaught error","php version","requires php","permission denied",
+                  "not found","database connection","open_basedir","fatal error","parse error",
+                  "not a wordpress installation","unknown parameter","invalid field","wp-config.php",
+                  "wp-cli.yml","not installed","command not found","could not open input file")
+    return {"error":"wp_unavailable", "exit_code":result["exit_code"],
+            "stage":stages.get(result["exit_code"], "transport"),
+            "indicators":[key for key in categories if key in data],
+            "truncated":result["truncated"], "timed_out":result["timed_out"]}
 
 
 def plugins(result, domain):
     if result["uncertain"] or result["truncated"] or result["exit_code"] != 0:
-        return {"error":"wp_unavailable", "exit_code":result["exit_code"],
-                "truncated":result["truncated"], "timed_out":result["timed_out"]}
-    home, body = result["stdout"].split("\n", 1)
+        return failure(result)
+    lines = result["stdout"].splitlines()
+    homes = [line for line in lines if line.startswith(("https://","http://"))]
+    bodies = [line for line in lines if line.startswith("[{") or line == "[]"]
+    if len(homes) != 1 or len(bodies) != 1:
+        return failure(result)
+    home, body = homes[0], bodies[0]
     url = urlsplit(home)
     if url.scheme not in ("https","http") or url.hostname not in (domain, "www."+domain):
         raise PermissionError("WordPress site mismatch")

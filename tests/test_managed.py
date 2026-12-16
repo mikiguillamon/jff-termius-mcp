@@ -144,3 +144,13 @@ class AliasesTests(unittest.TestCase):
                 row(b"y","demo.test,other.test")]
         keys = known_keys(controller,{"knownhost_set":rows})
         self.assertEqual(set(keys),{("test.invalid",2222),("other.test",22)})
+
+
+class WPErrorTests(unittest.TestCase):
+    def test_errors_never_expose_server_text(self):
+        result = dict(exit_code=44,uncertain=False,truncated=False,timed_out=False,
+                      stdout="Fatal error: private data /home/other/db")
+        info = plugins(result, "demo.test")
+        self.assertEqual(info["stage"],"home")
+        self.assertEqual(info["indicators"],["fatal error"])
+        self.assertNotIn("private", str(info))
