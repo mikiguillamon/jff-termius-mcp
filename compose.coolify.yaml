@@ -1,6 +1,10 @@
 services:
   gateway:
     build: .
+    networks:
+      default: {}
+      termius_private:
+        aliases: [termius-gateway]
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -11,9 +15,15 @@ services:
       - termius_data:/data
     environment:
       TERMIUS_SECRETS_KEY: ${TERMIUS_SECRETS_KEY:?Required vault encryption passphrase}
+      JFF_MCP_TOKEN: ${JFF_MCP_TOKEN:?Required MCP token}
       JFF_CONFIG: /data/config.json
-    command: ["sh", "-c", "umask 077; test -f /data/config.json || printf '%s' '{\"allowed_hosts\":[],\"known_hosts\":\"/data/known_hosts\"}' > /data/config.json; exec python -m gateway.server"]
+    command: ["sh", "-c", "umask 077; test -f /data/config.json || printf '%s' '{\"allowed_hosts\":[],\"known_hosts\":\"/data/known_hosts\"}' > /data/config.json; exec python -m gateway.remote"]
     mem_limit: 512m
     pids_limit: 128
+networks:
+  termius_private:
+    name: ${JFF_TERMIUS_NETWORK:-jff-termius-private}
+    driver: bridge
+    internal: true
 volumes:
   termius_data:
