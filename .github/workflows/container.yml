@@ -1,0 +1,15 @@
+name: Staging container
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t jff-termius:ci .
+      - run: docker run --rm --network none jff-termius:ci python -c "from gateway.server import build; from gateway.termius_adapter import TermiusAdapter; from gateway.service import Service; from termius.core.ssh_exec import _exec_command; from termius.core.ssh_control import Deadline"
+      - run: docker run --rm --network none jff-termius:ci python -m pip check
+      - run: docker run --rm --network none jff-termius:ci python -c "import os; assert os.getuid() != 0"
