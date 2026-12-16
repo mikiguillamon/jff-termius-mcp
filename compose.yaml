@@ -1,0 +1,17 @@
+services:
+  gateway:
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      - termius_data:/data
+      - ./config:/config:ro
+    mem_limit: 512m
+    pids_limit: 128
+    # Intentionally no published port: staging loopback only.
+volumes:
+  termius_data:
