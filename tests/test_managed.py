@@ -127,3 +127,20 @@ class CloudCompatibilityTests(unittest.TestCase):
             with self.assertRaises(ApiError):
                 cloud_keys(runtime)
             get.assert_called_once()
+
+
+class AliasesTests(unittest.TestCase):
+    def test_exact_known_host_aliases_and_conflicts(self):
+        from gateway.trust import known_keys
+        from unittest.mock import Mock
+        controller = Mock()
+        controller.crypto_controller.decrypt_payload.side_effect = lambda row, fields: row
+        def row(byte, aliases):
+            blob = paramiko.Message()
+            blob.add_string("ssh-ed25519")
+            blob.add_string(byte*32)
+            return {"hostnames":aliases, "key":"ssh-ed25519 "+base64.b64encode(blob.asbytes()).decode()}
+        rows = [row(b"x",["demo.test","[test.invalid]:2222","*.invalid"]),
+                row(b"y","demo.test,other.test")]
+        keys = known_keys(controller,{"knownhost_set":rows})
+        self.assertEqual(set(keys),{("test.invalid",2222),("other.test",22)})

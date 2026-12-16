@@ -27,12 +27,16 @@ def parse_key(row):
     if not re.fullmatch(r"[a-zA-Z0-9.:-]{1,253}", address) or not 1 <= port <= 65535:
         return
     body = row.get("key") or row.get("public_key") or row.get("host_key") or row.get("value")
+    if isinstance(body, dict):
+        body = body.get("key") or body.get("data") or body.get("base64")
     if not isinstance(body, str) or len(body) > 8192:
         return
     parts = body.strip().split()
     if len(parts) == 3 and parts[0] == address:
         parts = parts[1:]
-    raw = base64.b64decode(parts[-1], validate=True)
+    if len(parts) >= 2 and parts[0].startswith(("ssh-", "ecdsa-")):
+        parts = parts[:2]
+    raw = base64.b64decode(parts[-1] + "=" * (-len(parts[-1]) % 4), validate=True)
     kind = paramiko.Message(raw).get_text()
     if len(parts) > 1 and parts[:-1] != [kind]:
         return
@@ -72,20 +76,31 @@ def cloud_keys(runtime):
 def known_keys(controller, payload):
     rows = payload.get("knownhost_set") or payload.get("known_host_set") or []
     keys = {}
-    fields = set()
+    shapes = set()
     for item in rows:
         try:
             row = controller.crypto_controller.decrypt_payload(item, {
-                "hostname","address","host","name","key","public_key","host_key","value"})
-            fields.update(k for k in row if re.fullmatch("[a-z_]{1,32}", k))
-            parsed = parse_key(row)
-            if parsed:
-                endpoint, key = parsed
-                keys.setdefault(endpoint, {})[key.fingerprint] = key
+                "hostnames","hostname","address","host","name","key","public_key","host_key","value"})
+            aliases = row.get("hostnames")
+            if isinstance(aliases,str):
+                aliases = json.loads(aliases) if aliases.startswith("[") else aliases.split(",")
+            if not isinstance(aliases,list):
+                aliases = [row.get("hostname") or row.get("address") or row.get("host")]
+            body = row.get("key")
+            shapes.add((type(aliases[0]).__name__ if aliases else "empty", type(body).__name__,
+                        len(body.split()) if isinstance(body,str) else 0))
+            for alias in aliases:
+                if isinstance(alias,dict):
+                    alias = alias.get("hostname") or alias.get("address")
+                if not isinstance(alias,str):
+                    continue
+                parsed = parse_key(dict(row, hostname=alias.strip()))
+                if parsed:
+                    endpoint, key = parsed
+                    keys.setdefault(endpoint, {})[key.fingerprint] = key
         except Exception:
             continue
-    LOG.warning("Known hosts records=%d usable=%d fields=%s sets=%s", len(rows),len(keys),sorted(fields)[:32],
-                [k for k in payload if re.fullmatch("[a-z_]{1,32}", k) and "known" in k])
+    LOG.info("Known hosts records=%d usable=%d formats=%s", len(rows),len(keys),sorted(shapes)[:8])
     return {e:next(iter(v.values())) for e,v in keys.items() if len(v)==1}
 
 
