@@ -10,6 +10,7 @@ services:
     volumes:
       - termius_data:/data
     environment:
+      TERMIUS_SECRETS_KEY: ${TERMIUS_SECRETS_KEY:?Required vault encryption passphrase}
       JFF_CONFIG: /data/config.json
     command: ["sh", "-c", "umask 077; test -f /data/config.json || printf '%s' '{\"allowed_hosts\":[],\"known_hosts\":\"/data/known_hosts\"}' > /data/config.json; exec python -m gateway.server"]
     mem_limit: 512m
