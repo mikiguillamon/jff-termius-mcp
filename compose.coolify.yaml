@@ -1,0 +1,18 @@
+services:
+  gateway:
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      - termius_data:/data
+    environment:
+      JFF_CONFIG: /data/config.json
+    command: ["sh", "-c", "umask 077; test -f /data/config.json || printf '%s' '{\"allowed_hosts\":[],\"known_hosts\":\"/data/known_hosts\"}' > /data/config.json; exec python -m gateway.server"]
+    mem_limit: 512m
+    pids_limit: 128
+volumes:
+  termius_data:
