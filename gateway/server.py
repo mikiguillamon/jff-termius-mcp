@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from termius.runtime import Runtime
 from gateway.hosts import Endpoint
 from gateway.termius_adapter import TermiusAdapter
@@ -14,7 +15,11 @@ def build():
     runtime = Runtime(os.environ["TERMIUS_DATA"])
     adapter = TermiusAdapter(runtime, allowed)
     service = Service(adapter, Path(config["known_hosts"]))
-    mcp = FastMCP("JFF Termius staging", host="127.0.0.1", port=8000)
+    mcp = FastMCP("JFF Termius staging", host="127.0.0.1", port=8000,
+                  transport_security=TransportSecuritySettings(
+                      enable_dns_rebinding_protection=True,
+                      allowed_hosts=["127.0.0.1:8000", "localhost:8000", "termius-gateway:8000"],
+                      allowed_origins=["http://127.0.0.1:8000", "http://localhost:8000", "http://termius-gateway:8000"]))
 
     @mcp.tool()
     def termius_hosts() -> list[dict]:
