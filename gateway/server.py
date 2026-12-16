@@ -1,0 +1,38 @@
+"""Staging MCP server. Loopback only until authenticated ingress is validated."""
+import json
+import os
+from pathlib import Path
+from mcp.server.fastmcp import FastMCP
+from termius.runtime import Runtime
+from gateway.hosts import Endpoint
+from gateway.termius_adapter import TermiusAdapter
+from gateway.service import Service
+
+def build():
+    config = json.loads(Path(os.environ["JFF_CONFIG"]).read_text())
+    allowed = frozenset(Endpoint(**row) for row in config["allowed_hosts"])
+    runtime = Runtime(os.environ["TERMIUS_DATA"])
+    adapter = TermiusAdapter(runtime, allowed)
+    service = Service(adapter, Path(config["known_hosts"]))
+    mcp = FastMCP("JFF Termius staging", host="127.0.0.1", port=8000)
+
+    @mcp.tool()
+    def termius_hosts() -> list[dict]:
+        """List explicitly authorized hosts only."""
+        try:
+            return adapter.hosts()
+        except Exception:
+            raise RuntimeError("Inventory unavailable") from None
+
+    @mcp.tool()
+    def ssh_inspect(host_id: str, operation: str) -> dict:
+        """Run uptime, disk or memory diagnostics on an authorized host."""
+        try:
+            return service.inspect(host_id, operation)
+        except Exception:
+            raise RuntimeError("Diagnostic unavailable") from None
+
+    return mcp
+
+if __name__ == "__main__":
+    build().run(transport="streamable-http")
