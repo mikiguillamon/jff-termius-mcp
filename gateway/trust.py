@@ -8,6 +8,7 @@ import re
 import time
 import paramiko
 from termius import sync
+from termius.core.exceptions import ApiError
 from termius.cloud.client.keyring import VaultKeyRing
 
 LOG = logging.getLogger(__name__)
@@ -51,13 +52,19 @@ def cloud_keys(runtime):
     # upstream load_keyring(), which also rewrites stored authentication material.
     cryptor.keyring = VaultKeyRing()
     cryptor.keyring.restore(config)
-    if cryptor.keyring.private_key:
+    if cryptor.keyring.private_key and config.get_safe("User", "is_team", default="no") == "yes":
         cryptor.keyring.load_vault_keys(controller.api.get("v4/team/vault/keys/"))
     cryptor._sodium = None
     with runtime.storage:
         controller.get_settings()
         mapping = controller.mapping["bulk"]
-        payload = controller.api.get(mapping["url"])
+        try:
+            payload = controller.api.get(mapping["url"])
+        except ApiError as exc:
+            if exc.status not in (400, 404, 405, 410, 422):
+                raise
+            mapping = controller.mapping["bulk_legacy"]
+            payload = controller.api.get(mapping["url"])
         controller._create_transformer(mapping).to_model(payload)
     return known_keys(controller, payload)
 
@@ -77,7 +84,8 @@ def known_keys(controller, payload):
                 keys.setdefault(endpoint, {})[key.fingerprint] = key
         except Exception:
             continue
-    LOG.info("Known hosts records=%d usable=%d fields=%s", len(rows),len(keys),sorted(fields)[:32])
+    LOG.warning("Known hosts records=%d usable=%d fields=%s sets=%s", len(rows),len(keys),sorted(fields)[:32],
+                [k for k in payload if re.fullmatch("[a-z_]{1,32}", k) and "known" in k])
     return {e:next(iter(v.values())) for e,v in keys.items() if len(v)==1}
 
 
@@ -94,7 +102,7 @@ class Trust:
             try:
                 self.keys = cloud_keys(runtime)
             except Exception as exc:
-                LOG.warning("Known hosts unavailable (%s)", type(exc).__name__)
+                LOG.warning("Known hosts unavailable (%s, HTTP %s)", type(exc).__name__, getattr(exc, "status", None))
                 raise
             self.refresh = time.monotonic() + (300 if self.keys else 45)
 

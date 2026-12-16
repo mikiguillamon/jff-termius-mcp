@@ -106,3 +106,24 @@ class ReaderTests(unittest.TestCase):
         req.meta.jffPrincipal = "other"
         with self.assertRaises(PermissionError):
             mode.verify(ctx,read=True)
+
+
+class CloudCompatibilityTests(unittest.TestCase):
+    def test_personal_inventory_and_unsupported_sync_version(self):
+        from gateway.trust import ApiError, cloud_keys
+        from unittest.mock import MagicMock
+        runtime = MagicMock()
+        runtime.config.get_safe.return_value = "no"
+        with patch("gateway.trust.VaultKeyRing"), patch("gateway.trust.sync.UnifiedCryptor"), \
+             patch("gateway.trust.sync.ApiController") as controller, \
+             patch("gateway.trust.sync.require_signed_in",return_value=(b"a",b"b")), \
+             patch("gateway.trust.sync.require_vault",return_value="test"):
+            get = controller.return_value.api.get
+            get.side_effect = [ApiError("unsupported", status=404), {}]
+            self.assertEqual(cloud_keys(runtime), {})
+            self.assertEqual(get.call_count, 2)
+            get.reset_mock()
+            get.side_effect = ApiError("unauthorized", status=403)
+            with self.assertRaises(ApiError):
+                cloud_keys(runtime)
+            get.assert_called_once()
