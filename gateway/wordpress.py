@@ -27,8 +27,31 @@ for conf in wp-cli.yml wp-cli.local.yml ../wp-cli.yml ../wp-cli.local.yml; do
 done
 wp_bin=$(command -v wp) || exit 43
 export WP_CLI_CONFIG_PATH=/nonexistent-jff-wp-cli.yml
+php_bin=
+for ver in 8.4 8.3 8.2 8.5 8.1; do
+    short=$(printf '%s' "$ver" | tr -d .)
+    for candidate in /usr/bin/php"$ver" /usr/local/bin/php"$ver" /usr/bin/php"$short" /usr/local/bin/php"$short" /opt/php"$short"/bin/php /opt/php"$ver"/bin/php /usr/local/php"$ver"/bin/php /usr/local/php"$short"/bin/php /opt/plesk/php/"$ver"/bin/php /opt/alt/php"$short"/usr/bin/php; do
+        if test -x "$candidate"; then php_bin=$candidate; break 2; fi
+    done
+done
+if test -n "$php_bin"; then
+    for phar in "$wp_bin" /usr/local/bin/wp-cli.phar /usr/bin/wp-cli.phar /usr/local/lib/wp-cli.phar; do
+        test -f "$phar" || continue
+        if head -c 1024 "$phar" | grep -q '<[?]php'; then
+            wp_bin=$phar
+            break
+        fi
+    done
+fi
+printf 'JFF_RUNTIME=%s,%s\\n' "$wp_bin" "$php_bin"
+php -r 'echo "JFF_DEFAULT=",PHP_VERSION,PHP_EOL;' 2>/dev/null
 cli() {
-    "$wp_bin" --skip-plugins --skip-themes --skip-packages --no-color --path="$root" "$@"
+    set -- "$wp_bin" --skip-plugins --skip-themes --skip-packages --no-color --path="$root" "$@"
+    if test -n "$php_bin" && head -c 1024 "$wp_bin" | grep -q '<[?]php'; then
+        "$php_bin" -d memory_limit=256M "$@"
+    else
+        "$@"
+    fi
 }
 home=$(cli option get home 2>&1) || { printf '%s' "$home"; exit 44; }
 printf '%s\n' "$home"
@@ -44,7 +67,11 @@ def failure(result):
                   "not found","database connection","open_basedir","fatal error","parse error",
                   "not a wordpress installation","unknown parameter","invalid field","wp-config.php",
                   "wp-cli.yml","not installed","command not found","could not open input file")
-    return {"error":"wp_unavailable", "exit_code":result["exit_code"],
+    runtime = re.search(r"(?m)^jff_runtime=(/[a-z0-9._/-]+),([a-z0-9._/-]*)$",data)
+    default = re.search(r"(?m)^jff_default=([0-9.]+)$", data)
+    return {"runtime":runtime.groups() if runtime else None,
+            "default_php":default[1] if default else None,
+            "error":"wp_unavailable", "exit_code":result["exit_code"],
             "stage":stages.get(result["exit_code"], "transport"),
             "indicators":[key for key in categories if key in data],
             "truncated":result["truncated"], "timed_out":result["timed_out"]}
