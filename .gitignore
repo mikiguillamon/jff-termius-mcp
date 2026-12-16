@@ -12,3 +12,4 @@ known_hosts
 config.local.json
 data/
 .termius/
+/config/
