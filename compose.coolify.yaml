@@ -24,7 +24,6 @@ services:
 networks:
   termius_private:
     name: ${JFF_TERMIUS_NETWORK:-jff-termius-private}
-    driver: bridge
-    internal: true
+    external: true
 volumes:
   termius_data:

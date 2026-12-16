@@ -1,4 +1,4 @@
-"""Strict SSH client configuration for the future Termius adapter."""
+"""Strict SSH client configuration for the Termius adapter."""
 from pathlib import Path
 
 def configure_client(client, known_hosts: Path):

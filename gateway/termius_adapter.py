@@ -1,4 +1,5 @@
 """Restricted adapter to the pinned upstream Termius runtime."""
+from gateway.execution import redact
 from gateway.hosts import Endpoint, authorize
 
 class TermiusAdapter:
@@ -16,7 +17,7 @@ class TermiusAdapter:
         for host in self.runtime.storage.get_all(Host):
             config = get_merged_ssh_config(host)
             identity = config.identity
-            if not identity or not identity.username:
+            if host.id is None or not host.address or not identity or not identity.username:
                 continue
             endpoint = Endpoint(str(host.id), host.address,
                                 int(config.port or 22), identity.username)
@@ -30,7 +31,8 @@ class TermiusAdapter:
 
     def hosts(self):
         with self.runtime.lock:
-            return [{"id": e.host_id, "label": (h.label or e.address)[:120]}
+            return [{"id": e.host_id, "label": redact((h.label or e.address).encode())[:120],
+                     "group_id": str(h.group.id) if h.group else None}
                     for e, h, _ in self._entries()]
 
     def resolve(self, host_id):

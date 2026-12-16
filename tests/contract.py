@@ -2,18 +2,24 @@
 import asyncio
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from gateway.server import build
 
 
-async def contract():
+async def contract(operators=False):
     with tempfile.TemporaryDirectory() as tmp, patch("gateway.server.Runtime"), patch.dict(
         os.environ, JFF_CONFIG=tmp+"/config", TERMIUS_DATA=tmp, JFF_SSH_PROBE=""
     ):
         Path(tmp+"/config").write_text('{"allowed_hosts":[],"known_hosts":"unused"}')
-        server = build()
+        if operators:
+            config = {"allowed_hosts": [], "known_hosts": "unused",
+                      "operators":{"demo":{"sha256":"0"*64, "hosts":[]}}}
+            server = build(config)
+        else:
+            server = build()
         info = server._mcp_server.create_initialization_options().server_name
         version = server._mcp_server.create_initialization_options().server_version
         return {"serverInfo": {"name": info, "version": version},
@@ -23,4 +29,4 @@ async def contract():
 
 
 if __name__ == "__main__":
-    print(json.dumps(asyncio.run(contract()), indent=2))
+    print(json.dumps(asyncio.run(contract('--operators' in sys.argv)), indent=2))
