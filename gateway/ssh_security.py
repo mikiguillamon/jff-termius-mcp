@@ -4,7 +4,11 @@ from pathlib import Path
 def configure_client(client, known_hosts: Path):
     import paramiko
     from gateway.probe import Probe
-    if isinstance(known_hosts, Probe):
+    if isinstance(known_hosts, paramiko.HostKeys):
+        for name, keys in known_hosts.items():
+            for kind, key in keys.items():
+                client.get_host_keys().add(name, kind, key)
+    elif isinstance(known_hosts, Probe):
         client.get_host_keys().add(known_hosts.address, "ssh-ed25519", known_hosts.key)
     elif not known_hosts.is_file():
         raise ValueError("Trusted known_hosts file required")

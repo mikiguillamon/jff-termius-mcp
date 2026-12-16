@@ -16,7 +16,7 @@ def redact(data):
     return "".join(c for c in text if c.isprintable() or c in "\n\t")
 
 
-def execute(target, trust, command, consume=None):
+def execute(target, trust, command, consume=None, *, limit=MAX_BYTES):
     client = paramiko.SSHClient()
     deadline = time.monotonic() + 25
     timer = threading.Timer(25, client.close)
@@ -39,7 +39,7 @@ def execute(target, trust, command, consume=None):
             if channel.recv_ready():
                 chunk = channel.recv(4096)
                 output.extend(chunk)
-                if len(output) > MAX_BYTES:
+                if len(output) > limit:
                     truncated = True
                     break
             elif channel.recv_stderr_ready():

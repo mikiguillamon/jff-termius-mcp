@@ -1,0 +1,100 @@
+"""Read existing cloud known hosts independently of SSH. Never learn keys from the network peer."""
+import base64
+import hashlib
+import json
+import logging
+from pathlib import Path
+import re
+import time
+import paramiko
+from termius import sync
+
+LOG = logging.getLogger(__name__)
+
+
+def parse_key(row):
+    if row.get("_undecryptable") or row.get("deleted") or row.get("deleted_at"):
+        return
+    address = row.get("hostname") or row.get("host") or row.get("address") or row.get("name")
+    port = int(row.get("port") or 22)
+    if not isinstance(address, str):
+        return
+    bracket = re.fullmatch(r"\[([^\]]+)\]:(\d+)", address)
+    if bracket:
+        address, port = bracket[1], int(bracket[2])
+    if not re.fullmatch(r"[a-zA-Z0-9.:-]{1,253}", address) or not 1 <= port <= 65535:
+        return
+    body = row.get("key") or row.get("public_key") or row.get("host_key") or row.get("value")
+    if not isinstance(body, str) or len(body) > 8192:
+        return
+    parts = body.strip().split()
+    if len(parts) == 3 and parts[0] == address:
+        parts = parts[1:]
+    raw = base64.b64decode(parts[-1], validate=True)
+    kind = paramiko.Message(raw).get_text()
+    if len(parts) > 1 and parts[:-1] != [kind]:
+        return
+    if kind not in {"ssh-ed25519","ecdsa-sha2-nistp256","ecdsa-sha2-nistp384","ecdsa-sha2-nistp521","ssh-rsa"}:
+        return
+    key = paramiko.PKey.from_type_string(kind, raw)
+    if key.asbytes() != raw or (kind == "ssh-rsa" and key.get_bits() < 2048):
+        return
+    return (address, port), key
+
+
+def cloud_keys(runtime):
+    config = runtime.config
+    cryptor = sync.UnifiedCryptor(sync.require_vault(runtime), *sync.require_signed_in(config))
+    controller = sync.ApiController(runtime.storage, config, cryptor)
+    pkset = {k:config.get_safe("User", k) for k in (
+        "public_key", "encrypted_private_key", "encrypted_personal_key")}
+    cryptor.keyring = sync.load_keyring(controller.api, config, cryptor, pkset)
+    cryptor._sodium = None
+    payload = controller.api.get(controller.mapping["bulk"]["url"])
+    rows = payload.get("knownhost_set") or payload.get("known_host_set") or []
+    keys = {}
+    fields = set()
+    for item in rows:
+        try:
+            row = controller.crypto_controller.decrypt_payload(item, {
+                "hostname","address","host","name","key","public_key","host_key","value"})
+            fields.update(k for k in row if re.fullmatch("[a-z_]{1,32}", k))
+            parsed = parse_key(row)
+            if parsed:
+                endpoint, key = parsed
+                keys.setdefault(endpoint, {})[key.fingerprint] = key
+        except Exception:
+            continue
+    LOG.info("Known hosts records=%d usable=%d fields=%s", len(rows),len(keys),sorted(fields)[:32])
+    return {e:next(iter(v.values())) for e,v in keys.items() if len(v)==1}
+
+
+class Trust:
+    def __init__(self, directory):
+        self.directory = Path(directory)/"verified-hosts"
+        self.directory.mkdir(mode=0o700, exist_ok=True)
+        self.refresh = 0
+        self.keys = {}
+
+    def update(self, runtime):
+        if time.monotonic() >= self.refresh:
+            self.keys = {}
+            try:
+                self.keys = cloud_keys(runtime)
+            except Exception as exc:
+                LOG.warning("Known hosts unavailable (%s)", type(exc).__name__)
+            self.refresh = time.monotonic() + (300 if self.keys else 45)
+
+    def pin(self, endpoint):
+        key = self.keys.get((endpoint.address, endpoint.port))
+        if not key:
+            return None
+        slot = self.directory / hashlib.sha256(endpoint.host_id.encode()).hexdigest()
+        match = json.dumps([endpoint.address, endpoint.port, endpoint.username, key.fingerprint])
+        try:
+            with slot.open("x") as f:
+                f.write(match)
+        except FileExistsError:
+            if slot.read_text() != match:
+                return None
+        return key

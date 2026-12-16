@@ -10,6 +10,9 @@ from termius.runtime import Runtime
 from termius.core.api import API
 from mcp.types import ToolAnnotations
 from gateway.probe import Probe
+from gateway.trust import Trust
+from gateway.managed import Principal
+from gateway.wordpress import sites
 from gateway.hosts import Endpoint
 from gateway.termius_adapter import TermiusAdapter
 from gateway.service import Service
@@ -23,9 +26,14 @@ def build(config=None):
     allowed = frozenset(Endpoint(**row) for row in config["allowed_hosts"])
     API.timeout = (5, 15)
     runtime = Runtime(os.environ["TERMIUS_DATA"])
-    adapter = TermiusAdapter(runtime, allowed, Probe.parse(os.getenv("JFF_SSH_PROBE")))
+    directory = Path(os.environ["TERMIUS_DATA"]).parent
+    user = os.getenv("JFF_TERMIUS_USER")
+    managed = Principal(user) if user else None
+    adapter = TermiusAdapter(runtime, allowed, Probe.parse(os.getenv("JFF_SSH_PROBE")),
+                             Trust(directory) if managed else None)
     grants = grants_for(config)
-    service = Service(adapter, Path(config["known_hosts"]), Path(os.environ["TERMIUS_DATA"]).parent, grants)
+    service = Service(adapter, Path(config["known_hosts"]), directory, grants, managed,
+                      sites(os.getenv("JFF_WP_SITES", "")))
     mcp = FastMCP("jff-termius", host="127.0.0.1", port=8000,
                   stateless_http=True, max_request_body_size=65536,
                   transport_security=TransportSecuritySettings(
@@ -33,30 +41,51 @@ def build(config=None):
                       allowed_hosts=["127.0.0.1:8000", "localhost:8000", "termius-gateway:8000"],
                       allowed_origins=["http://127.0.0.1:8000", "http://localhost:8000", "http://termius-gateway:8000"]))
 
-    mcp._mcp_server.version = "1.1.0" if grants else "1.0.0"
+    mcp._mcp_server.version = "1.2.0" if managed else "1.1.0" if grants else "1.0.0"
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                            idempotentHint=True, openWorldHint=True)
 
+    def principal(ctx):
+        return managed.verify(ctx) if managed else "hub"
+
     @mcp.tool(annotations=read)
-    async def termius_hosts() -> list[dict]:
+    async def termius_hosts(ctx: Context) -> list[dict]:
         """List explicitly authorized hosts only."""
         try:
+            principal(ctx)
             return await to_thread.run_sync(service.hosts)
         except Exception:
             raise RuntimeError("Inventory unavailable") from None
 
     @mcp.tool(annotations=read)
-    async def ssh_inspect(host_id: str, operation: str) -> dict:
-        """Run uptime, disk, memory, inodes, kernel, cpu_count, clock, load or vmstat. Probe only permits the first three."""
+    async def ssh_inspect(ctx: Context, host_id: str, operation: str) -> dict:
+        """Run uptime, disk, memory, inodes, kernel, cpu_count, clock, load or vmstat. Legacy probe only permits the first three."""
         try:
-            return await to_thread.run_sync(service.inspect, host_id, operation)
+            return await to_thread.run_sync(service.inspect, host_id, operation, principal(ctx))
         except Exception:
             raise RuntimeError("Diagnostic unavailable") from None
 
-    if grants:
+    if managed:
+        @mcp.tool(annotations=read)
+        async def termius_inventory(ctx: Context, query: str = "") -> dict:
+            """Search Termius by label, ID or hostname. Empty query lists all. Only pinned hosts support SSH."""
+            try:
+                return await to_thread.run_sync(service.inventory, principal(ctx), query)
+            except Exception:
+                raise RuntimeError("Inventory unavailable") from None
+
+        @mcp.tool(annotations=read)
+        async def wp_plugin_list(ctx: Context, host_id: str, site: str) -> dict:
+            """List WordPress plugins via WP-CLI for a configured domain, e.g. example.com. No updates."""
+            try:
+                return await to_thread.run_sync(service.wordpress, principal(ctx), host_id, site)
+            except Exception:
+                raise RuntimeError("Check authorized host, site, WordPress path and SSH trust") from None
+
+    if grants or managed:
         async def reviewed(ctx, host_id, command, token):
             try:
-                actor = ctx.request_context.request.scope["jff_actor"]
+                actor = principal(ctx) if managed else ctx.request_context.request.scope["jff_actor"]
                 return await to_thread.run_sync(service.reviewed, actor, host_id, command, token)
             except Exception:
                 raise RuntimeError("Command unavailable or approval invalid") from None
