@@ -1,11 +1,3 @@
-# Dedicated network integration (staging)
+# Private network
 
-Create a dedicated Docker network on the Coolify host: docker network create jff-termius-private
-
-Attach only the hub and gateway services using an external network named jff-termius-private. Give gateway the alias termius-gateway. Keep their existing default networks for outbound access. Do not publish ports or configure a public domain. Preserve the existing Termius volume and encryption key.
-
-The hub endpoint will be http://termius-gateway:8000/mcp with Authorization: Bearer <JFF_MCP_TOKEN>. Validate the SDK Host/Origin checks and authenticated initialize/list calls before authorizing any host. Do not disable DNS rebinding protection globally.
-
-This network must be provisioned before changing either deployment. The existing hub compose generator must preserve the extra network on regeneration. Do not redeploy the hub until its generated configuration is reviewed.
-
-The current default gateway remains loopback-only.
+Follow [operations](operations.md) for network ownership and deployment order. Both projects reference the same externally managed internal bridge. Preserve the existing network on upgrade. Provision a separate internal bridge per new tenant before deployment. The internal address is http://termius-gateway:8000/mcp. Keep Host and Origin checks enabled. Never publish port 8000.

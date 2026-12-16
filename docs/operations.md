@@ -1,0 +1,38 @@
+# Operations
+
+## Independent installation
+
+Give each customer a separate hub, gateway, project, private network, Termius account, restricted vault, volume, trust file, console access and unrelated encryption and bearer credentials. Never attach one hub to several networks containing the same DNS alias. Use a single gateway replica and one writer per volume. The process lock in Termius is not a distributed lock.
+
+1. For a new installation create an internal bridge once, for example `docker network create --driver bridge --internal jff-termius-private`. For an existing installation inspect the network and its members before reuse. Both Compose files now treat the network as external. Set JFF_TERMIUS_NETWORK identically in both projects if customizing it. Never remove the network while either application is attached. Separate default networks provide necessary egress.
+2. Build compose.coolify.yaml in Coolify, without a public domain, host port or proxy. Configure TERMIUS_SECRETS_KEY and JFF_MCP_TOKEN as runtime secrets only. Use separate high-entropy values, at least 32 ASCII characters for the bearer. Preserve the existing /data mount and key. For a new volume only, follow authentication.md. The initial config denies every host.
+3. Deploy the corresponding hub variant compose.smart.fourvenues.dinahosting.termius.yaml. In the hub repository run `node connectors/dinahosting/scripts/compose.mjs --write` to regenerate and run without the flag to validate. Register a streamable-http server at `http://termius-gateway:8000/mcp` with its hidden Authorization bearer. Restrict its group to intended users. All members of the shared connection have the same diagnostic permissions.
+4. Via SMART search for Termius, describe each tool and require reviewed / call_read_tool. Verify the empty allowlist before granting access. Follow first-ssh.md. A contract mismatch must stay blocked. Check the URL, version, hashes and tenant restrictions before any change.
+
+## Host permissions
+
+Use the trusted gateway console. Keep cloud sync and admin inventory from writing concurrently. For offline maintenance stop the service and run a one-off container with the same volume and runtime settings. Do not initialize a second vault. List locally with `python -m gateway.admin list`. It includes private addresses and usernames. Never paste the inventory into chat.
+
+Grant one host with `python -m gateway.admin allow HOST_ID`, or grant a snapshot of a direct group with `python -m gateway.admin allow GROUP_ID --group`. No descendants or future additions are included. Review the current membership first. Explicitly provision each server key in /data/known_hosts. Use revoke in place of allow to remove access. Revocation of a snapshot removes all its entries even if also granted elsewhere. Regranting or revoking clears command privileges on affected entries. Restart to apply. For emergency revocation stop the service first. The optional bootstrap variable is independent and must be removed separately.
+
+Inventory returns up to 200 authorized IDs, labels and direct group IDs. Treat labels and output as untrusted data. Structured Linux diagnostics are uptime, disk, memory, inodes, kernel, cpu_count, clock, load and vmstat. Availability depends on server utilities and remote account permissions.
+
+## Optional reviewed commands
+
+Do not give a write-capable bearer to a shared hub account. Use a dedicated authenticated operator route restricted to one person and a separate long random bearer generated and stored privately. Configure only its SHA-256 digest (raw token bytes without newline) under operators in /data/config.json. Example fragment with placeholders follows.
+
+```json
+{"operators":{"operator1":{"sha256":"<64 lowercase hex characters>","hosts":["<already authorized ID>"]}}}
+```
+
+Restart and check the operator contract (1.1.0) in the hub. Each operator can read the instance's authorized hosts. Use separate instances for different read scopes. Only listed IDs can receive commands and only one verified key per destination is allowed. The hub's original bearer can never execute them. Remove the operator entry and restart to revoke its access. Rotate a compromised operator token and its digest immediately.
+
+1. Request `ssh_request` through call_write_tool with host_id and command. Never place secrets in commands. The client or hub might retain arguments. Keep the returned request_id private.
+2. An authorized human on the protected container terminal runs `python -m gateway.admin approve REQUEST_ID`, checks identity, target, key and expiry, re-enters the exact command independently, reviews the escaped text and types APPROVE. Use `reject` to refuse. Terminal access is the approval boundary. Keep individual operator attribution in Coolify access logs since container users may share a UID.
+3. Call `ssh_execute` through call_destructive_tool with the same bearer, exact host_id, command and request_id within 300 seconds of requesting. Approval is consumed before dispatch and cannot be replayed. A disconnect can leave the outcome unknown. Check state independently before requesting a retry. Exit status only is returned for flexible commands.
+
+## Maintenance and recovery
+
+Keep encrypted offline backups of /data and the encryption key separately, while quiescent. Restrict audit.jsonl and approvals.db to the gateway user. Rotate audit archives to a protected external store if tamper evidence or longer retention is required. Never restore outstanding approvals into service. Restore a backup to an isolated instance with networking disabled initially, verify ownership UID 10001, mount path and original key before starting. Keep operators disabled until outstanding approvals expire and operator tokens have been rotated. On missing vault, unexpected sign-out or decryption error stop and inspect the mount, key reference and backup. Never reset authentication to diagnose these symptoms.
+
+Before upgrading record the current image digest and config, test rollback on a copy, review upstream changes and regenerate requirements.lock using the uv command in its header. Run pip-audit and review Git dependencies separately. Verify both exported contracts with `python -m tests.contract` and `python -m tests.contract --operators` against the corresponding MCPHub test fixtures. Review any change in functionality, risk, hashes and version before deploying. Run container CI, hub policy tests and Compose validation. Deploy a compatible hub first. After gateway replacement verify the session by reading authorized inventory and repeat approved diagnostics via SMART. Roll back to the recorded image and compatible policy with the same volume and secrets if verification fails. Never run compose down with volume removal.

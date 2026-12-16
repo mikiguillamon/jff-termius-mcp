@@ -1,20 +1,12 @@
-# Production release gates
+# Security review
 
-Upstream tree: ae0e83f50a8c8c152e22e58dba8cd68805caeb6b. Resolve and pin the corresponding commit before building.
+Scope reviewed on 2026-12-16 at MiaM1ku/termius-mcp commit ae0e83f50a8c8c152e22e58dba8cd68805caeb6b. This is a focused review of the paths used by JFF, not certification of every upstream feature.
 
-Status: staging only; no real vault credentials until source and dependency review is complete.
-
-## Mandatory controls
-- Reject unknown or changed SSH host keys; provision known_hosts out of band.
-- Disable agent and local-key fallback.
-- Do not expose upstream login, sync, inventory, exec or SFTP tools directly.
-- Default-deny host authorization using stable IDs and verified endpoint identity.
-- Structured read operations only; arbitrary shell commands require external human approval.
-- Approval binds actor, target, command, expiry and nonce; atomically consume once.
-- Never expose vault secrets or raw exception details. Restrict output and audit access.
-- Separate approval identity from MCP service identity.
-- Timeout does not guarantee remote process termination; report uncertain outcomes.
-- Test against a disposable SSH host and restricted Termius vault before production.
-
-## Release evidence
-Source review, pinned dependency lock, vulnerability scan, container build, adversarial policy tests, real sync and SSH test, MCPHub integration and revocation test are all required.
+* termius/core/ssh_exec.py enables AutoAddPolicy and can fall back to local keys or the agent in connect_host. The adapter only uses ssh_target to decode the explicit credential. JFF owns the transport and rejects unknown and changed keys. Tests exercise an actual SSH handshake with ephemeral keys. Never use connect_host, upstream command wrappers, SFTP or upstream MCP as a shortcut.
+* Upstream _exec_command captures up to 800,000 bytes per stream and its drain loops can delay deadline checks. JFF uses a separate bounded channel with a watchdog. It never requests a PTY. Closing a connection cannot guarantee termination of a remote process. SSH server startup scripts and remote executables remain part of the trust boundary.
+* The runtime merges inherited identities and may rewrite local storage during sync. Runtime initialization has legacy plaintext cleanup paths and keychain.py can rename unreadable secret files. Back up the volume before upgrades, keep one writer, and stop on vault or key errors. No login, logout, raw inventory or key export is registered as a remote tool.
+* Paramiko 3.5.1 triggered PYSEC-2026-2858. The lock now uses 5.1.0. pip-audit with --disable-pip --no-deps found no known advisories for the audited requirements on the review machine. The git dependency was skipped by the scanner. Linux-specific dependencies and base OS packages require separate scanning. The image pins a Python multi-platform digest and leaves Git in the build stage.
+* HTTP uses a private network and independent bearer credentials. It has no transport encryption. Restrict network membership to the two trusted applications. Protect Docker daemon, console, config, backups, logs and deployment access as privileged resources. Never log MCP arguments or send secrets as command text.
+* The default service identity cannot request, approve or execute arbitrary commands. The separate operator profile is opt-in. Pending records contain the operator identity, endpoint, key fingerprint, command digest and expiry. The gateway compares exact UTF-8 bytes by SHA-256. No command normalization or automatic shell classification is performed. A terminal operator must independently supply the original command. A trusted terminal session is required and access to it must be audited outside the gateway.
+* Per process there are three concurrent slots, 30 admissions per minute, 32 active requests, 64 KiB HTTP bodies and 4096 command bytes. The SSH watchdog is 25 seconds, separate from DNS, queueing and cloud sync. Sync HTTP timeouts are 5 seconds to connect and 15 per read. These are not a hard end-to-end deadline. Diagnostics retain at most 8192 stdout bytes, drop stderr and redact common secret indicators. Redaction is heuristic. Flexible commands expose no output. The local rotating audit log is not tamper-proof.
+* Full production rollout needs per-operator route isolation, human approval and revocation tests on a disposable account, and a restore drill. Keep unaudited routes disabled.

@@ -1,7 +1,3 @@
-# Staging (not production)
+# Local staging
 
-Build with docker compose build. Create a private config directory with config.json based on config.example.json and a known_hosts file verified out of band. Do not commit this directory. The default allowlist is empty.
-
-The MCP binds loopback inside its container. No port is published. Do not change the bind address or publish it until authenticated ingress and authorization tests are complete. No write tools are registered.
-
-Pending: dependency lock and vulnerability audit, upstream login workflow verification, real vault sync, SSH integration tests, independent approval UI, output redaction, rate limiting, remote authentication, Coolify and MCPHub validation.
+Build with docker compose build. Use a private config directory with config.json based on config.example.json and a verified known_hosts file. Do not commit this directory. The default local container binds loopback and publishes no ports. Authentication for the Coolify variant is described in [operations](operations.md). Keep operator grants empty during initial diagnostics.

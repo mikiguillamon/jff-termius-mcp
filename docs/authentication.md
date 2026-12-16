@@ -12,6 +12,4 @@ For Google SSO use `termius login google`. Follow the upstream terminal prompts 
 
 Do not run the CLI concurrently with the gateway. Stop the gateway before administrative login or logout. Do not expose upstream MCP login tools.
 
-Start with an empty allowlist. Add only a disposable SSH host with a verified host key and a restricted remote account. The gateway is loopback-only; no external endpoint is enabled yet.
-
-Authentication and persistence still require real staging validation.
+For a new instance start with an empty allowlist. Follow first-ssh.md only after validating the account. Never repeat login as part of normal upgrades. The Coolify variant uses the private bearer entrypoint.
