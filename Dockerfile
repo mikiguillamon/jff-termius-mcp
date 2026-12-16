@@ -9,5 +9,5 @@ RUN pip install --no-cache-dir -r requirements.in
 COPY gateway ./gateway
 RUN mkdir -p /data && chown gateway:gateway /data
 USER gateway
-ENV PYTHONDONTWRITEBYTECODE=1 TERMIUS_DATA=/data/termius JFF_CONFIG=/config/config.json
+ENV PYTHONDONTWRITEBYTECODE=1 HOME=/data TERMIUS_DATA=/data/.termius JFF_CONFIG=/config/config.json
 CMD ["python", "-m", "gateway.server"]
