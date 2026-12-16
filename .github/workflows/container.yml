@@ -13,3 +13,4 @@ jobs:
       - run: docker run --rm --network none jff-termius:ci python -c "from gateway.server import build; from gateway.termius_adapter import TermiusAdapter; from gateway.service import Service; from termius.core.ssh_exec import _exec_command; from termius.core.ssh_control import Deadline"
       - run: docker run --rm --network none jff-termius:ci python -m pip check
       - run: docker run --rm --network none jff-termius:ci python -c "import os; assert os.getuid() != 0"
+      - run: docker run --rm --network none -e PYTHONPATH=/app -v "$PWD/tests/container_smoke.py:/tmp/smoke.py:ro" jff-termius:ci python /tmp/smoke.py
