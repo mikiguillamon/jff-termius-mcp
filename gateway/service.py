@@ -12,8 +12,13 @@ class Service:
         from termius.core.ssh_exec import _exec_command
         from termius.core.ssh_control import Deadline
         command = diagnostic_command(operation)
-        _, target = self.adapter.resolve(host_id)
-        client = connect(paramiko.SSHClient(), target, self.known_hosts, 15)
+        endpoint, target = self.adapter.resolve(host_id)
+        trust = self.known_hosts
+        if self.adapter.probe and self.adapter.probe.matches(endpoint):
+            if operation not in {"uptime", "disk", "memory"}:
+                raise PermissionError("Probe restricted")
+            trust = self.adapter.probe
+        client = connect(paramiko.SSHClient(), target, trust, 15)
         try:
             result = _exec_command(client, target, target.username,
                                    command, Deadline(15), None)

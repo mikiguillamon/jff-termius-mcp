@@ -3,9 +3,13 @@ from pathlib import Path
 
 def configure_client(client, known_hosts: Path):
     import paramiko
-    if not known_hosts.is_file():
+    from gateway.probe import Probe
+    if isinstance(known_hosts, Probe):
+        client.get_host_keys().add(known_hosts.address, "ssh-ed25519", known_hosts.key)
+    elif not known_hosts.is_file():
         raise ValueError("Trusted known_hosts file required")
-    client.load_host_keys(str(known_hosts))
+    else:
+        client.load_host_keys(str(known_hosts))
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
     return client
 

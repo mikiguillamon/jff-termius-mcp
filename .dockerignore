@@ -3,3 +3,4 @@
 !gateway/
 !gateway/*.py
 !Dockerfile
+!requirements.lock
