@@ -18,6 +18,7 @@ services:
       JFF_MCP_TOKEN: ${JFF_MCP_TOKEN:?Required MCP token}
       JFF_SSH_PROBE: ${JFF_SSH_PROBE:-}
       JFF_TERMIUS_USER: ${JFF_TERMIUS_USER:-}
+      JFF_TERMIUS_READERS: ${JFF_TERMIUS_READERS:-}
       JFF_WP_SITES: ${JFF_WP_SITES:-}
       JFF_CONFIG: /data/config.json
     command: ["sh", "-c", "umask 077; test -f /data/config.json || printf '%s' '{\"allowed_hosts\":[],\"known_hosts\":\"/data/known_hosts\"}' > /data/config.json; exec python -m gateway.remote"]

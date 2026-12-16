@@ -8,6 +8,7 @@ import re
 import time
 import paramiko
 from termius import sync
+from termius.cloud.client.keyring import VaultKeyRing
 
 LOG = logging.getLogger(__name__)
 
@@ -46,11 +47,22 @@ def cloud_keys(runtime):
     config = runtime.config
     cryptor = sync.UnifiedCryptor(sync.require_vault(runtime), *sync.require_signed_in(config))
     controller = sync.ApiController(runtime.storage, config, cryptor)
-    pkset = {k:config.get_safe("User", k) for k in (
-        "public_key", "encrypted_private_key", "encrypted_personal_key")}
-    cryptor.keyring = sync.load_keyring(controller.api, config, cryptor, pkset)
+    # Reuse the keyring of the authenticated session in memory only. Avoid
+    # upstream load_keyring(), which also rewrites stored authentication material.
+    cryptor.keyring = VaultKeyRing()
+    cryptor.keyring.restore(config)
+    if cryptor.keyring.private_key:
+        cryptor.keyring.load_vault_keys(controller.api.get("v4/team/vault/keys/"))
     cryptor._sodium = None
-    payload = controller.api.get(controller.mapping["bulk"]["url"])
+    with runtime.storage:
+        controller.get_settings()
+        mapping = controller.mapping["bulk"]
+        payload = controller.api.get(mapping["url"])
+        controller._create_transformer(mapping).to_model(payload)
+    return known_keys(controller, payload)
+
+
+def known_keys(controller, payload):
     rows = payload.get("knownhost_set") or payload.get("known_host_set") or []
     keys = {}
     fields = set()
@@ -83,6 +95,7 @@ class Trust:
                 self.keys = cloud_keys(runtime)
             except Exception as exc:
                 LOG.warning("Known hosts unavailable (%s)", type(exc).__name__)
+                raise
             self.refresh = time.monotonic() + (300 if self.keys else 45)
 
     def pin(self, endpoint):

@@ -13,9 +13,10 @@ class TermiusAdapter:
         from termius.core.models.terminal import Host
         from termius.core.ssh_merge import get_merged_ssh_config
         from termius.sync import ensure_fresh
-        ensure_fresh(self.runtime, ttl=300 if self.trust else 60)
         if self.trust:
             self.trust.update(self.runtime)
+        else:
+            ensure_fresh(self.runtime, ttl=60)
         candidates = []
         for host in self.runtime.storage.get_all(Host):
             config = get_merged_ssh_config(host)

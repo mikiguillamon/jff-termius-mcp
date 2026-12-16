@@ -70,14 +70,14 @@ class Service:
             self.audit.record(actor, "wp", host_id, command, str(result["exit_code"]))
             return plugins(result, site)
 
-    def hosts(self):
-        with self.bounded("hub", "hosts"):
+    def hosts(self, actor="hub"):
+        with self.bounded(actor, "hosts"):
             return self.adapter.hosts()[:200]
 
     def inspect(self, host_id, operation, actor="hub"):
         with self.bounded(actor, "inspect", host_id, operation):
             command = diagnostic_command(operation)
-            if self.managed and actor == self.managed.actor:
+            if self.managed and actor != "hub":
                 endpoint, target, trust = self.adapter.resolve(host_id, managed=True)
                 return self.run(actor, host_id, target, trust or self.known_hosts, command)
             endpoint, target = self.adapter.resolve(host_id)

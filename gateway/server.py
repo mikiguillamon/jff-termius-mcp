@@ -28,7 +28,7 @@ def build(config=None):
     runtime = Runtime(os.environ["TERMIUS_DATA"])
     directory = Path(os.environ["TERMIUS_DATA"]).parent
     user = os.getenv("JFF_TERMIUS_USER")
-    managed = Principal(user) if user else None
+    managed = Principal(user, os.getenv("JFF_TERMIUS_READERS", "")) if user else None
     adapter = TermiusAdapter(runtime, allowed, Probe.parse(os.getenv("JFF_SSH_PROBE")),
                              Trust(directory) if managed else None)
     grants = grants_for(config)
@@ -45,15 +45,14 @@ def build(config=None):
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                            idempotentHint=True, openWorldHint=True)
 
-    def principal(ctx):
-        return managed.verify(ctx) if managed else "hub"
+    def principal(ctx, read=True):
+        return managed.verify(ctx, read=read) if managed else "hub"
 
     @mcp.tool(annotations=read)
     async def termius_hosts(ctx: Context) -> list[dict]:
         """List explicitly authorized hosts only."""
         try:
-            principal(ctx)
-            return await to_thread.run_sync(service.hosts)
+            return await to_thread.run_sync(service.hosts, principal(ctx))
         except Exception:
             raise RuntimeError("Inventory unavailable") from None
 
@@ -71,7 +70,8 @@ def build(config=None):
             """Search Termius by label, ID or hostname. Empty query lists all. Only pinned hosts support SSH."""
             try:
                 return await to_thread.run_sync(service.inventory, principal(ctx), query)
-            except Exception:
+            except Exception as exc:
+                print("Inventory unavailable", type(exc).__name__, flush=True)
                 raise RuntimeError("Inventory unavailable") from None
 
         @mcp.tool(annotations=read)
@@ -85,7 +85,7 @@ def build(config=None):
     if grants or managed:
         async def reviewed(ctx, host_id, command, token):
             try:
-                actor = principal(ctx) if managed else ctx.request_context.request.scope["jff_actor"]
+                actor = principal(ctx, read=False) if managed else ctx.request_context.request.scope["jff_actor"]
                 return await to_thread.run_sync(service.reviewed, actor, host_id, command, token)
             except Exception:
                 raise RuntimeError("Command unavailable or approval invalid") from None

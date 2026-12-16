@@ -17,9 +17,18 @@ Grant one host with `python -m gateway.admin allow HOST_ID`, or grant a snapshot
 
 Inventory returns up to 200 authorized IDs, labels and direct group IDs. Treat labels and output as untrusted data. Structured Linux diagnostics are uptime, disk, memory, inodes, kernel, cpu_count, clock, load and vmstat. Availability depends on server utilities and remote account permissions.
 
+## Managed SMART mode
+
+Set JFF_TERMIUS_USER to the exact existing work username to opt into contract 1.2.0. Deploy its matching hub policy and identity adapter first. MCPHub replaces caller metadata with the authenticated work identity. The private gateway checks this metadata and the existing hub bearer together. The bearer holder is trusted as the identity proxy. Never distribute it to clients. A holder with direct gateway access could assert the configured username. Do not mix this mode with dedicated operator tokens. JFF_TERMIUS_READERS optionally names existing read-only principals separated by commas. They keep separate identities and cannot request or execute custom commands. Clear JFF_TERMIUS_USER and restart to return to the previous access model.
+
+* Search termius_inventory by query or use the empty string for all entries. The response omits addresses, usernames and authentication material. termius_hosts lists authorized destinations. The cloud inventory and Known Hosts are refreshed every five minutes. A missing, invalid or ambiguous cloud key never grants SSH. For a trusted entry the gateway retains only a digest of the destination tuple and public fingerprint under /data/verified-hosts. It checks the association again after refresh. A changed tuple or key requires administrator investigation. Never reset a pin just to clear an error.
+* This mode authorizes the named operator across the vault's existing trusted destinations, including the previously verified bootstrap host. Individual manual grants and the bootstrap variable remain independent sources of trust. Removing a manual grant alone does not remove a cloud authorization. To stop all access immediately stop the gateway, then review the active mode and each grant.
+* Use ssh_inspect with a listed ID and a fixed diagnostic. Add approved WordPress sites to JFF_WP_SITES as comma-separated domain:hostname:directory entries. Paths are absolute or relative to the SSH home, with no interpolation or spaces. wp_plugin_list accepts a host ID and the exact domain. It checks the configured hostname on port 22, skips regular plugins, themes, packages and update checks, and validates the home domain before returning selected JSON fields. WP-CLI still loads WordPress configuration and must-use code. Only register trusted installations. PHP output over 128 KiB is rejected.
+* For other commands use steps 1–3 below with the existing SMART account. No dedicated token is required in managed mode. Human review remains mandatory. No remote approval tool exists.
+
 ## Optional reviewed commands
 
-Do not give a write-capable bearer to a shared hub account. Use a dedicated authenticated operator route restricted to one person and a separate long random bearer generated and stored privately. Configure only its SHA-256 digest (raw token bytes without newline) under operators in /data/config.json. Example fragment with placeholders follows.
+For standalone 1.1.0 deployments only, do not give a write-capable bearer to a shared hub account. Use a dedicated authenticated operator route restricted to one person and a separate long random bearer generated and stored privately. Configure only its SHA-256 digest (raw token bytes without newline) under operators in /data/config.json. Example fragment with placeholders follows.
 
 ```json
 {"operators":{"operator1":{"sha256":"<64 lowercase hex characters>","hosts":["<already authorized ID>"]}}}

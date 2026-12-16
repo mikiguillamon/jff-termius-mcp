@@ -67,3 +67,42 @@ class ProxyTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.status_code,200)
                     self.assertEqual('"isError":true' in response.text, user!="worker")
                 fn.assert_called_once_with("smart/worker","demo")
+
+
+class CloudTests(unittest.TestCase):
+    @patch("gateway.trust.sync.require_signed_in",return_value=(b"a",b"b"))
+    @patch("gateway.trust.sync.require_vault",return_value="test")
+    @patch("gateway.trust.sync.UnifiedCryptor")
+    @patch("gateway.trust.sync.ApiController")
+    @patch("gateway.trust.VaultKeyRing")
+    def test_existing_session_single_sync(self, ring, api, crypt, vault, account):
+        from gateway.trust import cloud_keys
+        from unittest.mock import MagicMock
+        runtime = MagicMock()
+        ring.return_value.private_key = None
+        api.return_value.api.get.return_value = {"knownhost_set":[]}
+        self.assertEqual(cloud_keys(runtime), {})
+        ring.return_value.restore.assert_called_once_with(runtime.config)
+        ring.return_value.persist.assert_not_called()
+        ring.return_value.generate_and_wrap_personal.assert_not_called()
+        runtime.config.set.assert_not_called()
+        api.return_value.api.get.assert_called_once()
+        api.return_value._create_transformer.return_value.to_model.assert_called_once()
+
+
+class ReaderTests(unittest.TestCase):
+    def test_explicit_readers_cannot_submit_or_execute(self):
+        from gateway.managed import Principal
+        from types import SimpleNamespace
+        mode = Principal("worker", "admin")
+        req = SimpleNamespace(request=SimpleNamespace(scope={"jff_actor":"hub"}),
+                              meta=SimpleNamespace(jffPrincipal="admin"))
+        ctx = SimpleNamespace(request_context=req)
+        self.assertEqual(mode.verify(ctx,read=True), "reader/admin")
+        with self.assertRaises(PermissionError):
+            mode.verify(ctx)
+        req.meta.jffPrincipal = "worker"
+        self.assertEqual(mode.verify(ctx), "smart/worker")
+        req.meta.jffPrincipal = "other"
+        with self.assertRaises(PermissionError):
+            mode.verify(ctx,read=True)
