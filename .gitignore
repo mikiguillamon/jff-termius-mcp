@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.pem
+*.key
+known_hosts
+config.local.json
+data/
+.termius/
