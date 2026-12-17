@@ -1,13 +1,13 @@
 # JFF Termius MCP
 
-Private MCP gateway for Termius Cloud inventory and credentials. Each operation opens a fresh, verified SSH channel. Interactive desktop sessions are not reused. The gateway never exports passwords, private keys or the full vault over MCP.
+This gateway lets JFF use approved Termius hosts from MCPHub. Each operation opens its own SSH channel and verifies the host key. Desktop sessions, passwords, private keys and the complete vault stay outside MCP.
 
-* [Installation, administration, recovery and upgrades](docs/operations.md)
-* [SSH bootstrap](docs/first-ssh.md)
-* [Security review and boundaries](docs/security-gates.md)
+- [Install, operate and restore the gateway](docs/operations.md)
+- [Verify the first SSH host](docs/first-ssh.md)
+- [Review the security boundaries](docs/security-gates.md)
 
-In [managed SMART mode](docs/operations.md#managed-smart-mode) the existing work account can search the synchronized inventory, inspect trusted hosts, list WordPress plugins and request reviewed commands. No new operator credentials are needed.
+In [managed SMART mode](docs/operations.md#managed-smart-mode), sign in with the existing work account to search the synchronized inventory, inspect approved hosts or list WordPress plugins. If you request an SSH command, an authorized person must approve the exact request in the protected container terminal.
 
-The legacy gateway advertises only `termius_hosts` and `ssh_inspect`. MCPHub reviews these as reads for the exact internal URL, implementation, version and tool fingerprints. A separate operator configuration enables local approval requests and single-use execution. No MCP method can approve a command.
+The legacy gateway offers `termius_hosts` and `ssh_inspect`. MCPHub treats them as reads once it matches the internal URL, implementation, version and tool fingerprints. Command requests and single-use execution require the operator configuration described in the [operations guide](docs/operations.md). Approval happens in the terminal.
 
-Run the suite in an isolated Python 3.12 environment with `python -m pip install -r requirements.lock` and `python -m unittest discover -s tests -v`. The SSH integration test uses ephemeral keys and a socket pair without external network access.
+To run the tests, create a Python 3.12 environment, install `requirements.lock` with `python -m pip install -r requirements.lock` and run `python -m unittest discover -s tests -v`. The SSH integration test uses temporary keys and a local socket pair.
