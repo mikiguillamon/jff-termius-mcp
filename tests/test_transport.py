@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import httpx
-from gateway.audit import digest
+from gateway.audit import Audit, digest
 from gateway.http_auth import BearerGate
 from gateway.identity import grants_for
 from gateway.server import build
@@ -79,10 +79,14 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                     request = json.loads((await call(operator))["content"][0]["text"])["request_id"]
                     self.assertTrue((await call(operator, request))["isError"])
                     run.assert_not_called()
-                    with patch("sys.stdin.isatty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
+                    log = Audit(Path(tmp) / "audit.jsonl")
+                    with patch("gateway.admin.Audit", return_value=log), \
+                         patch("sys.stdin.isatty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
                          patch("getpass.getpass", return_value=command), patch("builtins.input", return_value="APPROVE"), \
                          patch("builtins.print"):
                         decide(request, True)
+                    self.assertIsNone(log.handler.stream)
+                    self.assertIn('"action": "approved"', (Path(tmp) / "audit.jsonl").read_text())
                     self.assertTrue((await call(hub, request))["isError"])
                     self.assertEqual(json.loads((await call(operator, request))["content"][0]["text"])["exit_code"], 0)
                     self.assertTrue((await call(operator, request))["isError"])

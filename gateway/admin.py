@@ -1,5 +1,6 @@
 """Local-only administration. Run from a trusted container terminal."""
 import argparse
+from contextlib import closing
 import getpass
 import sys
 from gateway.approvals import Approvals
@@ -56,8 +57,9 @@ def decide(token, approve):
             raise SystemExit("Cancelled")
     approver = "terminal:" + str(os.getuid())
     store.decide(token, approver, approve)
-    Audit(directory / "audit.jsonl").record(approver, "approved" if approve else "rejected",
-                                              json.loads(target)["host_id"], token)
+    with closing(Audit(directory / "audit.jsonl")) as audit:
+        audit.record(approver, "approved" if approve else "rejected",
+                     json.loads(target)["host_id"], token)
 
 
 def change(config, action, selector, group, inventory_rows):
