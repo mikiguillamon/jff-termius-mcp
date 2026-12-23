@@ -1,4 +1,4 @@
-"""Diagnostic reads and separately authenticated, one-use reviewed commands."""
+"""Diagnostic reads, chat-authorized operator commands and legacy reviewed commands."""
 import json
 import time
 from collections import deque
@@ -14,8 +14,11 @@ from gateway.policy import diagnostic_command
 
 
 class Service:
-    def __init__(self, adapter, known_hosts, directory, grants, managed=None, sites=None):
+    def __init__(self, adapter, known_hosts, directory, grants, managed=None, sites=None,
+                 chat_timeout=25, chat_commands=False):
         self.managed = managed
+        self.chat_commands = chat_commands
+        self.chat_timeout = chat_timeout
         self.sites = sites or {}
         self.adapter = adapter
         self.known_hosts = known_hosts
@@ -24,7 +27,7 @@ class Service:
         self.lock = Lock()
         self.audit = Audit(directory / "audit.jsonl")
         self.grants = grants
-        self.approvals = Approvals(directory / "approvals.db") if grants or managed else None
+        self.approvals = Approvals(directory / "approvals.db") if grants or (managed and not chat_commands) else None
 
     @contextmanager
     def bounded(self, actor, action, host="", command=""):
@@ -76,7 +79,7 @@ class Service:
 
     def inspect(self, host_id, operation, actor="hub"):
         with self.bounded(actor, "inspect", host_id, operation):
-            command = diagnostic_command(operation)
+            command = diagnostic_command(operation, extended=bool(self.managed))
             if self.managed and actor != "hub":
                 endpoint, target, trust = self.adapter.resolve(host_id, managed=True)
                 return self.run(actor, host_id, target, trust or self.known_hosts, command)
@@ -87,6 +90,36 @@ class Service:
                     raise PermissionError("Probe restricted")
                 trust = self.adapter.probe
             return self.run("hub", host_id, target, trust, command)
+
+    def chat_execute(self, actor, host_id, command):
+        """The authenticated SMART client owns conversational confirmation."""
+        if not self.chat_commands or not self.managed or actor != self.managed.actor:
+            raise PermissionError("Chat commands unavailable")
+        if (not isinstance(command, str) or not command.strip() or
+                len(command.encode("utf-8")) > 4096 or
+                any(not c.isprintable() and c not in "\n\t" for c in command)):
+            raise ValueError("Invalid command")
+        with self.bounded(actor, "chat_execute", host_id, command):
+            endpoint, target, trust = self.adapter.resolve(host_id, managed=True)
+            trust = trust or self.known_hosts
+            address = endpoint.address if endpoint.port == 22 else f"[{endpoint.address}]:{endpoint.port}"
+            keys = (trust if isinstance(trust, paramiko.HostKeys)
+                    else paramiko.HostKeys(str(trust))).lookup(address)
+            if not keys or len(keys) != 1:
+                raise PermissionError("Pin exactly one trusted host key")
+            fingerprint = list(keys.values())[0].fingerprint
+
+            def check_key(actual):
+                if actual != fingerprint:
+                    raise PermissionError("Key changed")
+
+            # The callback verifies the transport pin before command dispatch.
+            # It does not claim that a person confirmed this invocation.
+            result = execute(target, trust, command, check_key,
+                             reviewed_output=True, timeout=self.chat_timeout)
+            outcome = "uncertain" if result["uncertain"] else "exit:" + str(result["exit_code"])
+            self.audit.record(actor, "ssh", host_id, command, outcome)
+            return result
 
     def reviewed(self, actor, host_id, command, token=None):
         with self.bounded(actor, "request" if token is None else "execute", host_id, command):
@@ -120,3 +153,4 @@ class Service:
                 self.approvals.consume(token, *binding)
 
             return self.run(actor, host_id, target, trust or self.known_hosts, command, consume)
+

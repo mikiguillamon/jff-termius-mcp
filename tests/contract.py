@@ -9,9 +9,9 @@ from unittest.mock import patch
 from gateway.server import build
 
 
-async def contract(operators=False, managed=False):
+async def contract(operators=False, managed=False, chat=False):
     with tempfile.TemporaryDirectory() as tmp, patch("gateway.server.Runtime"), patch.dict(
-        os.environ, JFF_CONFIG=tmp+"/config", TERMIUS_DATA=tmp, JFF_SSH_PROBE="", JFF_TERMIUS_USER="demo" if managed else ""
+        os.environ, JFF_CONFIG=tmp+"/config", TERMIUS_DATA=tmp, JFF_SSH_PROBE="", JFF_TERMIUS_USER="demo" if managed or chat else "", JFF_SSH_CHAT_COMMANDS="true" if chat else "false"
     ):
         Path(tmp+"/config").write_text('{"allowed_hosts":[],"known_hosts":"unused"}')
         if operators:
@@ -29,4 +29,5 @@ async def contract(operators=False, managed=False):
 
 
 if __name__ == "__main__":
-    print(json.dumps(asyncio.run(contract('--operators' in sys.argv, '--managed' in sys.argv)), indent=2))
+    print(json.dumps(asyncio.run(contract('--operators' in sys.argv, '--managed' in sys.argv, '--chat' in sys.argv)), indent=2))
+
