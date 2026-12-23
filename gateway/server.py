@@ -32,8 +32,15 @@ def build(config=None):
     adapter = TermiusAdapter(runtime, allowed, Probe.parse(os.getenv("JFF_SSH_PROBE")),
                              Trust(directory) if managed else None)
     grants = grants_for(config)
+    chat_commands = os.getenv("JFF_SSH_CHAT_COMMANDS", "false") == "true"
+    if chat_commands and (not managed or grants):
+        raise ValueError("Chat commands require the managed operator profile only")
+    chat_timeout = int(os.getenv("JFF_SSH_TIMEOUT", "25"))
+    if not 1 <= chat_timeout <= 120:
+        raise ValueError("JFF_SSH_TIMEOUT must be between 1 and 120")
     service = Service(adapter, Path(config["known_hosts"]), directory, grants, managed,
-                      sites(os.getenv("JFF_WP_SITES", "")))
+                      sites(os.getenv("JFF_WP_SITES", "")),
+                      chat_timeout=chat_timeout, chat_commands=chat_commands)
     mcp = FastMCP("jff-termius", host="127.0.0.1", port=8000,
                   stateless_http=True, max_request_body_size=65536,
                   transport_security=TransportSecuritySettings(
@@ -41,7 +48,7 @@ def build(config=None):
                       allowed_hosts=["127.0.0.1:8000", "localhost:8000", "termius-gateway:8000"],
                       allowed_origins=["http://127.0.0.1:8000", "http://localhost:8000", "http://termius-gateway:8000"]))
 
-    mcp._mcp_server.version = "1.2.0" if managed else "1.1.0" if grants else "1.0.0"
+    mcp._mcp_server.version = "1.3.0" if chat_commands else "1.2.0" if managed else "1.1.0" if grants else "1.0.0"
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                            idempotentHint=True, openWorldHint=True)
 
@@ -58,7 +65,7 @@ def build(config=None):
 
     @mcp.tool(annotations=read)
     async def ssh_inspect(ctx: Context, host_id: str, operation: str) -> dict:
-        """Run uptime, disk, memory, inodes, kernel, cpu_count, clock, load or vmstat. Legacy probe only permits the first three."""
+        """Run uptime, disk, memory, inodes, kernel, cpu_count, clock, load, vmstat, processes, services, containers, identity or os. Legacy probe only permits the first three."""
         try:
             return await to_thread.run_sync(service.inspect, host_id, operation, principal(ctx))
         except Exception:
@@ -82,7 +89,17 @@ def build(config=None):
             except Exception:
                 raise RuntimeError("Check authorized host, site, WordPress path and SSH trust") from None
 
-    if grants or managed:
+    if chat_commands:
+        @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                                             idempotentHint=False, openWorldHint=True))
+        async def ssh_execute(ctx: Context, host_id: str, command: str) -> dict:
+            """Execute an exact SSH command after the user confirms it in chat. Returns bounded stdout, stderr and status. Never include secrets. No automatic retries."""
+            try:
+                return await to_thread.run_sync(service.chat_execute, principal(ctx, read=False), host_id, command)
+            except Exception:
+                raise RuntimeError("SSH command unavailable or uncertain; do not retry automatically") from None
+
+    elif grants or managed:
         async def reviewed(ctx, host_id, command, token):
             try:
                 actor = principal(ctx, read=False) if managed else ctx.request_context.request.scope["jff_actor"]
@@ -106,3 +123,4 @@ def build(config=None):
 
 if __name__ == "__main__":
     build().run(transport="streamable-http")
+

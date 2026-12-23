@@ -19,6 +19,8 @@ services:
       JFF_SSH_PROBE: ${JFF_SSH_PROBE:-}
       JFF_TERMIUS_USER: ${JFF_TERMIUS_USER:-}
       JFF_TERMIUS_READERS: ${JFF_TERMIUS_READERS:-}
+      JFF_SSH_CHAT_COMMANDS: ${JFF_SSH_CHAT_COMMANDS:-false}
+      JFF_SSH_TIMEOUT: ${JFF_SSH_TIMEOUT:-25}
       JFF_WP_SITES: ${JFF_WP_SITES:-}
       JFF_CONFIG: /data/config.json
     command: ["sh", "-c", "umask 077; test -f /data/config.json || printf '%s' '{\"allowed_hosts\":[],\"known_hosts\":\"/data/known_hosts\"}' > /data/config.json; exec python -m gateway.remote"]
@@ -30,3 +32,4 @@ networks:
     external: true
 volumes:
   termius_data:
+
