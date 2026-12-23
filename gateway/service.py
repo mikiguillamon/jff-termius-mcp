@@ -9,6 +9,7 @@ import paramiko
 from gateway.approvals import Approvals
 from gateway.audit import Audit, digest
 from gateway.execution import execute
+from gateway.sftp import transfer
 from gateway.wordpress import plugin_command, plugins
 from gateway.policy import diagnostic_command
 
@@ -120,6 +121,21 @@ class Service:
             outcome = "uncertain" if result["uncertain"] else "exit:" + str(result["exit_code"])
             self.audit.record(actor, "ssh", host_id, command, outcome)
             return result
+
+    def sftp(self, actor, host_id, operation, path, content="", encoding="utf8", overwrite=False):
+        if not self.chat_commands or not self.managed or actor != self.managed.actor:
+            raise PermissionError("SFTP unavailable")
+        with self.bounded(actor, "sftp_"+operation, host_id, path):
+            endpoint, target, trust = self.adapter.resolve(host_id, managed=True)
+            trust = trust or self.known_hosts
+            address = endpoint.address if endpoint.port == 22 else f"[{endpoint.address}]:{endpoint.port}"
+            keys = (trust if isinstance(trust, paramiko.HostKeys)
+                    else paramiko.HostKeys(str(trust))).lookup(address)
+            if not keys or len(keys) != 1:
+                raise PermissionError("Pin exactly one trusted host key")
+            fingerprint = list(keys.values())[0].fingerprint
+            return transfer(target, trust, fingerprint, operation, path,
+                            timeout=self.chat_timeout, content=content, encoding=encoding, overwrite=overwrite)
 
     def reviewed(self, actor, host_id, command, token=None):
         with self.bounded(actor, "request" if token is None else "execute", host_id, command):

@@ -48,7 +48,7 @@ def build(config=None):
                       allowed_hosts=["127.0.0.1:8000", "localhost:8000", "termius-gateway:8000"],
                       allowed_origins=["http://127.0.0.1:8000", "http://localhost:8000", "http://termius-gateway:8000"]))
 
-    mcp._mcp_server.version = "1.3.0" if chat_commands else "1.2.0" if managed else "1.1.0" if grants else "1.0.0"
+    mcp._mcp_server.version = "1.4.0" if chat_commands else "1.2.0" if managed else "1.1.0" if grants else "1.0.0"
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                            idempotentHint=True, openWorldHint=True)
 
@@ -98,6 +98,32 @@ def build(config=None):
                 return await to_thread.run_sync(service.chat_execute, principal(ctx, read=False), host_id, command)
             except Exception:
                 raise RuntimeError("SSH command unavailable or uncertain; do not retry automatically") from None
+
+        @mcp.tool(annotations=read)
+        async def sftp_list(ctx: Context, host_id: str, path: str = ".") -> dict:
+            """List up to 100 remote directory entries. Authenticated operator only. No symlink traversal."""
+            try:
+                return await to_thread.run_sync(service.sftp, principal(ctx, read=False), host_id, "list", path)
+            except Exception:
+                raise RuntimeError("SFTP listing unavailable") from None
+
+        @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                                             idempotentHint=False, openWorldHint=True))
+        async def sftp_read(ctx: Context, host_id: str, path: str, encoding: str = "utf8") -> dict:
+            """Download a regular file up to 32 KiB after chat confirmation. utf8 or base64. Never retrieve secrets."""
+            try:
+                return await to_thread.run_sync(service.sftp, principal(ctx, read=False), host_id, "read", path, "", encoding)
+            except Exception:
+                raise RuntimeError("SFTP download unavailable; check path, encoding and size") from None
+
+        @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                                             idempotentHint=False, openWorldHint=True))
+        async def sftp_write(ctx: Context, host_id: str, path: str, content: str, encoding: str = "utf8", overwrite: bool = False) -> dict:
+            """Upload up to 32 KiB after chat confirmation. utf8 or base64. Existing file requires overwrite=true. No automatic retries."""
+            try:
+                return await to_thread.run_sync(service.sftp, principal(ctx, read=False), host_id, "write", path, content, encoding, overwrite)
+            except Exception:
+                raise RuntimeError("SFTP upload failed or uncertain; inspect destination before retry") from None
 
     elif grants or managed:
         async def reviewed(ctx, host_id, command, token):

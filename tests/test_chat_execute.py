@@ -68,3 +68,15 @@ class ChatCommandTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.service.chat_execute("smart/worker", "1", "id")
         execute.assert_not_called()
+
+    @patch("gateway.service.transfer")
+    def test_sftp_operator_scope(self, transfer):
+        with self.assertRaises(PermissionError):
+            self.service.sftp("reader/reader", "1", "list", ".")
+        transfer.assert_not_called()
+        transfer.return_value = {"size": 6}
+        self.assertEqual(self.service.sftp("smart/worker", "1", "write", "/tmp/file", "sample")["size"], 6)
+        args, kwargs = transfer.call_args
+        self.assertEqual(args[2], self.key.fingerprint)
+        self.assertEqual(kwargs["content"], "sample")
+        self.assertNotIn("sample", (self.root / "audit.jsonl").read_text())
