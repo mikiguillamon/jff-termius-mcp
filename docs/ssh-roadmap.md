@@ -36,6 +36,4 @@ a disposable account. Verify a successful diagnostic and harmless command,
 denial for readers, key changes, truncation and rollback. Roll back by clearing
 JFF_SSH_CHAT_COMMANDS and redeploying the gateway; retain its vault.
 
-SFTP is a separate capability: implement bounded transfers with scoped
-paths, symlink/traversal protection, overwrite confirmation, and no secret
-file exposure by default. It is not part of this release.
+SFTP is now available in the managed 1.4.0 contract; see [SFTP](sftp.md).
